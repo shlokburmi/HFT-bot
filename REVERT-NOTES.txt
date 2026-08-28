@@ -1,0 +1,36 @@
+Race-condition & money-safety fix — 2026-06-06
+==============================================
+
+Commit: fix: atomic exposure reservation and race-condition hardening
+Revert tag: pre-race-fix-2026-06-06 (local tag before merge — use git log on server)
+
+WHAT CHANGED
+------------
+1. Atomic Redis exposure reservation before quoting (TryReserve) — prevents
+   concurrent RFQs from exceeding sport/daily/leg limits.
+2. RFQ dedup lock (SETNX) — prevents double-quoting same RFQ.
+3. Atomic requote lock — prevents duplicate requotes on orderbook updates.
+4. Removed drift-prone rfq:count:open counter; use HLEN rfq:active:map instead.
+5. Benign API errors (quote_timed_out, context canceled) no longer auto-halt.
+6. Safety.Reset() on admin resume clears error counter.
+
+FILES
+-----
+- kalshi-bot/internal/bot/redis_scripts.go (NEW)
+- kalshi-bot/internal/bot/engine.go
+- kalshi-bot/internal/bot/tracker.go
+- kalshi-bot/internal/bot/safety.go
+- kalshi-bot/internal/health/server.go
+
+REVERT ON SERVER
+----------------
+  cd ~/rfqbot
+  git fetch origin
+  git log --oneline -5
+  git checkout <commit-before-deploy>   # or: git revert <deploy-commit-hash>
+  cd kalshi-bot && go build -o rfqbot ./cmd/bot
+  docker exec rfqbot_redis redis-cli SET circuit:global OK
+  docker exec rfqbot_redis redis-cli DEL rfq:count:open
+  pm2 restart kalshi-bot
+
+After revert, verify: curl -H "Authorization: Bearer kalshi_internal_secure_handshake_2026" http://127.0.0.1:8080/health
